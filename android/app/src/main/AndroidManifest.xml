@@ -43,6 +43,9 @@
                 android:value="personal_timer" />
         </service>
 
+        <!-- پایان تایمر از یادآوری‌های مستقل جدا است. -->
+        <receiver android:name=".TimerEndReceiver" android:exported="false" />
+
         <!-- گیرنده اعلان‌های زمان‌بندی‌شده -->
         <receiver
             android:name=".AlarmReceiver"

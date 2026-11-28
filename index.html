@@ -412,6 +412,7 @@ img,svg{display:block}
 <div class="toast" id="toast-root"></div>
 <div id="modal-root"></div>
 <div id="alarm-root"></div>
+<div id="timer-alarm-root"></div>
 
 <script>
 'use strict';
@@ -696,6 +697,51 @@ function renderAlarmBar(){
       '<button id="alarm-stop">قطع صدا</button></div>';
     $('#alarm-stop').onclick=()=>Alarm.stop();
   } else r.innerHTML='';
+}
+// Timer sound is independent of scheduled reminders and their existing controls.
+const TimerSound={
+  active:false, id:null, interval:null, timeout:null, oscillator:null,
+  start(id){
+    this.stop(); this.id=id; this.active=true; ensureAudio();
+    const beep=()=>{
+      if(!this.active || !ACTX) return;
+      try{
+        const o=ACTX.createOscillator(), gain=ACTX.createGain();
+        o.type='triangle'; o.frequency.value=880;
+        gain.gain.value=0.3; o.connect(gain); gain.connect(ACTX.destination);
+        this.oscillator=o; o.onended=()=>{ if(this.oscillator===o) this.oscillator=null; };
+        o.start(); o.stop(ACTX.currentTime+0.22);
+      }catch(e){}
+    };
+    beep(); this.interval=setInterval(beep,700);
+    this.timeout=setTimeout(()=>this.stop(),15000); renderTimerSound();
+  },
+  stop(){
+    this.active=false; this.id=null;
+    clearInterval(this.interval); clearTimeout(this.timeout);
+    if(this.oscillator){ try{ this.oscillator.stop(); }catch(e){} this.oscillator=null; }
+    renderTimerSound();
+  }
+};
+function renderTimerSound(){
+  const r=$('#timer-alarm-root'); if(!r) return;
+  if(TimerSound.active){
+    r.innerHTML='<div class="alarmbar"><div class="abell">'+ic('bell','lg')+'</div>'+
+      '<div class="atx">زمان به پایان رسید<br>هشدار صوتی در حال پخش است</div>'+
+      '<button id="timer-alarm-stop">قطع صدا</button></div>';
+    $('#timer-alarm-stop').onclick=()=>{
+      if(window.MasirNative){ try{ window.MasirNative.stopTimerSound(); }catch(e){} }
+      else TimerSound.stop();
+    };
+  }else r.innerHTML='';
+}
+window.MasirTimerSoundState=function(active){ TimerSound.active=!!active; renderTimerSound(); };
+function timerChanged(t){
+  const id=Object.keys(state.timers).find(key=>state.timers[key]===t);
+  let result=true;
+  if(id && window.syncTimerNative) result=window.syncTimerNative(id,t)!==false;
+  if(id && !window.MasirNative && TimerSound.id===id) TimerSound.stop();
+  return result;
 }
 function testSound(){ ensureAudio(); beepOnce(880,.2); setTimeout(()=>beepOnce(1108,.25),260); }
 
@@ -1176,9 +1222,9 @@ function getTimer(id){
   return state.timers[id];
 }
 function fmtMS(ms){ ms=Math.max(0,ms); const s=Math.ceil(ms/1000); return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
-function tStart(t){ t.endAt=Date.now()+ (t.left>0? t.left : t.dur); t.running=true; t.done=false; save(); }
-function tPause(t){ if(!t.running) return; t.left=Math.max(0,t.endAt-Date.now()); t.running=false; save(); }
-function tReset(t){ t.running=false; t.left=t.dur; t.done=false; save(); }
+function tStart(t){ t.endAt=Date.now()+ (t.left>0? t.left : t.dur); t.running=true; t.done=false; const started=timerChanged(t); save(); return started; }
+function tPause(t){ if(!t.running) return; t.left=Math.max(0,t.endAt-Date.now()); t.running=false; timerChanged(t); save(); }
+function tReset(t){ t.running=false; t.left=t.dur; t.done=false; timerChanged(t); save(); }
 function onTimerEnd(id){
   const t=getTimer(id);
   const g=activeGoal();
@@ -1200,7 +1246,7 @@ function tickTimers(){
     const t=state.timers[id];
     if(t.running){
       t.left=t.endAt-Date.now();
-      if(t.left<=0){ t.left=0; t.running=false; t.done=true; onTimerEnd(id); }
+      if(t.left<=0){ t.left=0; t.running=false; t.done=true; onTimerEnd(id); if(!window.MasirNative) TimerSound.start(id); }
       changed=true;
     }
     paintTimer(id,t);
@@ -1265,7 +1311,7 @@ function bindTimer(id, getDurMin, labelFn, extra){
   const paint=()=>{ paintTimer(id,t); paintTimerBtn(id,t); };
   $('#'+id+'-play').onclick=()=>{ ensureAudio(); if(t.running){ tPause(t);} else { if(!t.left || t.done){ t.dur=getDurMin()*60000; t.left=t.dur; } t.label=labelFn(); t.extra=Object.assign({},t.extra,extra); tStart(t);} paint(); };
   $('#'+id+'-reset').onclick=()=>{ ensureAudio(); t.dur=getDurMin()*60000; t.left=t.dur; t.done=false; t.extra=Object.assign({},t.extra,extra); tReset(t); paint(); };
-  $('#'+id+'-stop').onclick=()=>{ ensureAudio(); tPause(t); t.left=t.dur=getDurMin()*60000; t.done=false; save(); paint(); };
+  $('#'+id+'-stop').onclick=()=>{ ensureAudio(); tPause(t); t.left=t.dur=getDurMin()*60000; t.done=false; timerChanged(t); save(); paint(); };
   paint();
 }
 
@@ -1305,7 +1351,7 @@ function renderPomodoro(p){
 
   // mode chips
   $$('#pomo-modes .chip').forEach(c=>c.onclick=()=>{
-    const t=getTimer('pomo'); t.extra.mode=c.dataset.m; t.running=false; t.dur=durOf(c.dataset.m)*60000; t.left=t.dur; t.done=false; save();
+    const t=getTimer('pomo'); t.extra.mode=c.dataset.m; t.running=false; t.dur=durOf(c.dataset.m)*60000; t.left=t.dur; t.done=false; timerChanged(t); save();
     $$('#pomo-modes .chip').forEach(x=>x.classList.toggle('on',x===c));
     $('#pomo-mode-lbl').textContent= c.dataset.m==='focus'?'زمان تمرکز':c.dataset.m==='short'?'استراحت کوتاه':'استراحت طولانی';
     $('#pomo-mode-lbl').className='tmode'+(c.dataset.m==='focus'?'':' break');
@@ -1425,7 +1471,7 @@ function renderExercises(p){
   $$('[data-extimer]').forEach(b=>b.onclick=()=>{
     const ex=EXERCISES.find(x=>x.id===b.dataset.extimer);
     const t=getTimer('ex-'+ex.id); t.dur=ex.timer*60000; t.left=t.dur; t.done=false; t.label='پایان تمرین «'+ex.title+'»';
-    t.extra={}; tStart(t); toast('تایمر تمرین شروع شد','zap');
+    t.extra={}; if(!tStart(t)) return; toast('تایمر تمرین شروع شد','zap');
     const mini=$('#'+ex.id+'-mini');
     if(window['_int_'+ex.id]) clearInterval(window['_int_'+ex.id]);
     window['_int_'+ex.id]=setInterval(()=>{
@@ -1743,14 +1789,21 @@ window.syncTimerNative=function(id,t){
     if(t._sig===sig) return;
     t._sig=sig;
     if(t.running && t.endAt>Date.now()){
-      ncall('startTimer', String(id), String(timerName(id,t)), Number(t.endAt));
+      if(ncall('startTimer', String(id), String(timerName(id,t)), Number(t.endAt))===false){
+        t.running=false; delete t._sig; save();
+        if(ncall('hasExactAlarm')===false){
+          modal({title:'دسترسی تایمر دقیق',msg:'برای پخش هشدار در زمان پایان، اجازه زمان‌بندی دقیق لازم است. تنظیمات دسترسی باز شود؟',icon:'info',okTxt:'باز کردن تنظیمات'}).then(ok=>{if(ok) ncall('requestExactAlarm');});
+        }else toast('شروع تایمر پس‌زمینه ممکن نشد','info');
+        return false;
+      }
+      if(ncall('timerNotificationAvailable')===false) toast('اعلان تایمر در تنظیمات اندروید غیرفعال است؛ دکمه قطع صدا نمایش داده نمی‌شود','info');
     } else if(t.left>0 && t.left<(t.dur||0)){
       ncall('pauseTimer', String(id), Number(Math.round(t.left)));
-    } else if(t.left>0){
+    } else if(t.left>0 || !t.done){
       /* بازنشانی/توقف کامل توسط کاربر */
       ncall('stopTimer', String(id));
     }
-    /* پایان تایمر اعلان جداگانه‌ای ایجاد نمی‌کند. */
+    /* پایان تایمر و صدای آن در سرویس بومی مدیریت می‌شود. */
   }catch(e){}
 };
 /* بازیابی وضعیت تایمرها از سرویس اندروید (هنگام بازگشت به برنامه یا بارگذاری صفحه) */
@@ -1775,7 +1828,8 @@ function syncFromNative(){
   }
   if(changed){ save(); if(curView==='tools'){ renderTools(); } }
 }
-window.__nativeResume=function(){ syncFromNative(); };
+window.__nativeResume=function(){ syncFromNative(); window.MasirTimerSoundState(ncall('isTimerSounding')===true); };
+window.MasirTimerScheduleError=function(){ toast('اجازه زمان‌بندی دقیق برای ادامه تایمر لازم است','info'); };
 /* فراخوانی‌شده از Kotlin وقتی کاربر از روی اعلان دکمه‌ای می‌زند */
 window.MasirNativeAction=function(id,action,payload){
   try{
@@ -1950,7 +2004,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     registerSW();
     /* بازیابی اعلان‌ها و تایمرها از سمت اندروید */
     state.alerts.forEach(a=>{ try{ a.epoch=alertEpoch(a.serial,a.time); syncAlert(a); }catch(e){} });
-    setTimeout(()=>{ try{ syncFromNative(); }catch(e){} }, 400);
+    setTimeout(()=>{ try{ window.__nativeResume(); }catch(e){} }, 400);
     checkWebAlerts();
   }catch(e){ try{ console.warn('bridge init', e); }catch(_){} }
 });

@@ -15,6 +15,8 @@ import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
+import android.app.NotificationManager
 import java.lang.ref.WeakReference
 
 /**
@@ -118,8 +120,22 @@ class MasirNative(private val activity: MainActivity) {
     /* ---------- تایمر ---------- */
 
     @JavascriptInterface
-    fun startTimer(id: String, name: String, endAt: Long) {
-        TimerService.start(activity, id, name, endAt)
+    fun startTimer(id: String, name: String, endAt: Long): Boolean {
+        return TimerService.start(activity, id, name, endAt)
+    }
+
+    @JavascriptInterface
+    fun stopTimerSound() { TimerService.mute(activity) }
+
+    @JavascriptInterface
+    fun isTimerSounding(): Boolean = TimerService.isSounding
+
+    @JavascriptInterface
+    fun timerNotificationAvailable(): Boolean {
+        if (!NotificationManagerCompat.from(activity).areNotificationsEnabled()) return false
+        val manager = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = manager.getNotificationChannel(TimerService.CHANNEL_TIMER)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     @JavascriptInterface

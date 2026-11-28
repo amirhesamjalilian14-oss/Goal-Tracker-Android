@@ -13,6 +13,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.os.PowerManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.webkit.WebView
 import androidx.core.app.NotificationCompat
 import java.lang.ref.WeakReference
@@ -33,21 +36,33 @@ class TimerService : Service() {
     private val running = LinkedHashMap<String, Long>()   // id -> endAt (epoch ms)
     private val paused = HashMap<String, Long>()          // id -> باقی‌مانده (ms)
     private val names = HashMap<String, String>()         // id -> نام/نوع فعالیت
-    private var notifIdCounter = 1000
+    private val sounding = LinkedHashMap<String, Long>() // timer id -> elapsed-realtime deadline
+    private var tone: ToneGenerator? = null
+    private var soundLock: PowerManager.WakeLock? = null
+    private val soundTicker = object : Runnable {
+        override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            sounding.entries.removeAll { it.value <= now }
+            if (sounding.isEmpty()) {
+                endSound()
+                updateNotification()
+                if (running.isEmpty() && paused.isEmpty()) stopSelf()
+                return
+            }
+            try { tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 220) } catch (_: Exception) { }
+            handler.postDelayed(this, minOf(700L, (sounding.values.minOrNull() ?: now) - now))
+        }
+    }
 
     private val ticker = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
             val ended = running.filterValues { it <= now }.keys.toList()
             ended.forEach { id ->
-                running.remove(id)
-                paused.remove(id)
-                // Keep the expired end timestamp for reconciliation if the WebView is absent.
-                notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'ended',0)")
-                names.remove(id)
+                finishTimer(id, running[id] ?: return@forEach)
             }
             updateNotification()
-            if (running.isEmpty() && paused.isEmpty()) {
+            if (running.isEmpty() && paused.isEmpty() && sounding.isEmpty()) {
                 stopSelf()
                 return
             }
@@ -77,18 +92,23 @@ class TimerService : Service() {
                 val endAt = intent.getLongExtra("endAt", 0L)
                 val name = intent.getStringExtra("name") ?: "تایمر"
                 if (endAt > System.currentTimeMillis()) {
-                    paused.remove(id)
-                    running[id] = endAt
-                    names[id] = name
-                    Persist.put(this, id, name, true, endAt, 0)
+                    if (Persist.isUnfinished(this, id, endAt)) {
+                        stopSoundFor(id)
+                        paused.remove(id)
+                        running[id] = endAt
+                        names[id] = name
+                    }
                 }
             }
             ACTION_PAUSE -> {
                 val remaining = intent.getLongExtra("remaining", 0L)
                 if (running.remove(id) != null && remaining > 0) {
                     paused[id] = remaining
-                    Persist.put(this, id, names[id] ?: "تایمر", false, 0, remaining)
-                    if (intent.getBooleanExtra("fromNotification", false)) notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'pause',$remaining)")
+                    if (intent.getBooleanExtra("fromNotification", false)) {
+                        TimerEndScheduler.cancel(this, id)
+                        Persist.put(this, id, names[id] ?: "تایمر", false, 0, remaining)
+                        notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'pause',$remaining)")
+                    }
                 }
             }
             ACTION_RESUME -> {
@@ -96,15 +116,27 @@ class TimerService : Service() {
                 if (paused.remove(id) != null && remaining > 0) {
                     val endAt = System.currentTimeMillis() + remaining
                     running[id] = endAt
-                    Persist.put(this, id, names[id] ?: "تایمر", true, endAt, 0)
-                    if (intent.getBooleanExtra("fromNotification", false)) notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'play',$endAt)")
+                    if (TimerEndScheduler.schedule(this, id, endAt)) {
+                        Persist.put(this, id, names[id] ?: "تایمر", true, endAt, 0)
+                        if (intent.getBooleanExtra("fromNotification", false)) notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'play',$endAt)")
+                    } else {
+                        running.remove(id); paused[id] = remaining
+                        Persist.put(this, id, names[id] ?: "تایمر", false, 0, remaining)
+                        notifyWeb("window.MasirTimerScheduleError && MasirTimerScheduleError()")
+                    }
                 }
             }
             ACTION_STOP -> {
+                stopSoundFor(id)
                 running.remove(id); paused.remove(id); names.remove(id)
-                Persist.remove(this, id)
-                if (intent.getBooleanExtra("fromNotification", false)) notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'stop',0)")
+                if (intent.getBooleanExtra("fromNotification", false)) {
+                    TimerEndScheduler.cancel(this, id)
+                    Persist.remove(this, id)
+                    notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'stop',0)")
+                }
             }
+            ACTION_FINISH -> finishTimer(id, intent.getLongExtra("endAt", 0L))
+            ACTION_MUTE -> { sounding.clear(); endSound() }
         }
 
         // شروع سرویس پس‌زمینه با اعلان دائمی
@@ -112,22 +144,72 @@ class TimerService : Service() {
 
         handler.removeCallbacks(ticker)
         if (running.isNotEmpty() || paused.isNotEmpty()) handler.postDelayed(ticker, 200)
-        else stopSelf()
+        else if (sounding.isEmpty()) stopSelf()
 
         return START_STICKY
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        sounding.clear()
+        endSound()
         // اگر سرویس توسط سیستم کشته شد، وضعیت در SharedPreferences باقی می‌ماند
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun finishTimer(id: String, endAt: Long) {
+        if (!Persist.claimFinished(this, id, endAt)) return
+        TimerEndScheduler.cancel(this, id)
+        running.remove(id); paused.remove(id); names.remove(id)
+        sounding[id] = SystemClock.elapsedRealtime() + SOUND_DURATION_MS
+        soundLock?.let { if (it.isHeld) it.release() }
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        soundLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GoalTracker:timer-sound")
+        soundLock?.acquire(SOUND_DURATION_MS + 2_000L)
+        if (tone == null) try { tone = ToneGenerator(AudioManager.STREAM_ALARM, 80) } catch (_: Exception) { }
+        isSounding = true
+        handler.removeCallbacks(soundTicker)
+        handler.post(soundTicker)
+        notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'ended',0)")
+        notifyWeb("window.MasirTimerSoundState && MasirTimerSoundState(true)")
+    }
+
+    private fun stopSoundFor(id: String) {
+        if (sounding.remove(id) != null && sounding.isEmpty()) endSound()
+    }
+
+    private fun endSound() {
+        handler.removeCallbacks(soundTicker)
+        try { tone?.stopTone(); tone?.release() } catch (_: Exception) { }
+        tone = null
+        soundLock?.let { if (it.isHeld) it.release() }
+        soundLock = null
+        if (isSounding) {
+            isSounding = false
+            notifyWeb("window.MasirTimerSoundState && MasirTimerSoundState(false)")
+        }
+    }
+
     /* ---------- اعلان دائمی ---------- */
 
     private fun buildNotification(): Notification {
+        if (sounding.isNotEmpty()) {
+            val mute = PendingIntent.getService(this, 77002,
+                Intent(this, TimerService::class.java).setAction(ACTION_MUTE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            return NotificationCompat.Builder(this, CHANNEL_TIMER)
+                .setSmallIcon(R.drawable.ic_stat_timer)
+                .setContentTitle("زمان به پایان رسید")
+                .setContentText("هشدار صوتی تایمر")
+                .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+                .setContentIntent(open)
+                .addAction(R.drawable.ic_action_close, "قطع صدا", mute)
+                .build()
+        }
         val firstId = running.keys.firstOrNull() ?: paused.keys.firstOrNull() ?: "تایمر"
         val name = names[firstId] ?: Persist.nameOf(this, firstId) ?: "تایمر"
         val remaining = remainingOf(firstId)
@@ -180,7 +262,7 @@ class TimerService : Service() {
     }
 
     private fun updateNotification() {
-        if (running.isEmpty() && paused.isEmpty()) return
+        if (running.isEmpty() && paused.isEmpty() && sounding.isEmpty()) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try { nm.notify(NOTIF_ID, buildNotification()) } catch (_: Exception) { }
     }
@@ -216,20 +298,44 @@ class TimerService : Service() {
         const val ACTION_PAUSE = "com.goaltracker.timer.PAUSE"
         const val ACTION_RESUME = "com.goaltracker.timer.RESUME"
         const val ACTION_STOP = "com.goaltracker.timer.STOP"
+        const val ACTION_FINISH = "com.goaltracker.timer.FINISH"
+        const val ACTION_MUTE = "com.goaltracker.timer.MUTE"
+        const val SOUND_DURATION_MS = 15_000L
+        @Volatile var isSounding = false
         const val CHANNEL_TIMER = "masir_timer"
         const val CHANNEL_ALERTS = "masir_alerts"
         const val NOTIF_ID = 77001
 
         var webViewRef: WeakReference<WebView>? = null
 
-        fun start(ctx: Context, id: String, name: String, endAt: Long) {
+        fun start(ctx: Context, id: String, name: String, endAt: Long): Boolean {
+            if (endAt <= System.currentTimeMillis()) return false
+            Persist.put(ctx, id, name, true, endAt, 0)
+            if (!TimerEndScheduler.schedule(ctx, id, endAt)) {
+                Persist.remove(ctx, id)
+                return false
+            }
             val i = Intent(ctx, TimerService::class.java).apply {
                 action = ACTION_START; putExtra("id", id); putExtra("name", name); putExtra("endAt", endAt)
             }
-            startSvc(ctx, i)
+            if (!startSvc(ctx, i)) { TimerEndScheduler.cancel(ctx, id); Persist.remove(ctx, id); return false }
+            return true
+        }
+
+        fun finishFromAlarm(ctx: Context, id: String, endAt: Long) {
+            val intent = Intent(ctx, TimerService::class.java).apply {
+                action = ACTION_FINISH; putExtra("id", id); putExtra("endAt", endAt)
+            }
+            if (!startSvc(ctx, intent)) throw IllegalStateException("Timer service could not start")
+        }
+
+        fun mute(ctx: Context) {
+            if (isSounding) ctx.startService(Intent(ctx, TimerService::class.java).setAction(ACTION_MUTE))
         }
 
         fun pause(ctx: Context, id: String, remaining: Long) {
+            TimerEndScheduler.cancel(ctx, id)
+            if (remaining > 0) Persist.put(ctx, id, Persist.nameOf(ctx, id) ?: "تایمر", false, 0, remaining)
             val i = Intent(ctx, TimerService::class.java).apply {
                 action = ACTION_PAUSE; putExtra("id", id); putExtra("remaining", remaining)
             }
@@ -237,17 +343,20 @@ class TimerService : Service() {
         }
 
         fun stop(ctx: Context, id: String) {
+            TimerEndScheduler.cancel(ctx, id)
+            Persist.remove(ctx, id)
             val i = Intent(ctx, TimerService::class.java).apply {
                 action = ACTION_STOP; putExtra("id", id)
             }
             startSvc(ctx, i)
         }
 
-        private fun startSvc(ctx: Context, i: Intent) {
-            try {
+        private fun startSvc(ctx: Context, i: Intent): Boolean {
+            return try {
                 if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+                true
             } catch (e: Exception) {
-                e.printStackTrace()
+                e.printStackTrace(); false
             }
         }
 
@@ -279,6 +388,24 @@ class TimerService : Service() {
     object Persist {
         private const val FILE = "masir_timers"
 
+        @Synchronized
+        fun isUnfinished(ctx: Context, id: String, endAt: Long): Boolean {
+            val text = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(id, null) ?: return false
+            return try {
+                val record = JSONObject(text)
+                record.optBoolean("running") && record.optLong("endAt") == endAt && !record.optBoolean("finishedHandled")
+            } catch (_: Exception) { false }
+        }
+
+        @Synchronized
+        fun claimFinished(ctx: Context, id: String, endAt: Long): Boolean {
+            if (endAt > System.currentTimeMillis() || !isUnfinished(ctx, id, endAt)) return false
+            val prefs = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            val record = JSONObject(prefs.getString(id, null) ?: return false).put("finishedHandled", true)
+            return prefs.edit().putString(id, record.toString()).commit()
+        }
+
+        @Synchronized
         fun put(ctx: Context, id: String, name: String, running: Boolean, endAt: Long, left: Long) {
             val p = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             val o = JSONObject()
@@ -287,6 +414,7 @@ class TimerService : Service() {
             p.edit().putString(id, o.toString()).apply()
         }
 
+        @Synchronized
         fun remove(ctx: Context, id: String) {
             ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(id).apply()
         }
