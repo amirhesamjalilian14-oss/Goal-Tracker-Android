@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- رنگ پس‌زمینه آیکون لانچر (تم آبی برنامه) -->
+    <color name="ic_launcher_background">#2563EB</color>
+
+    <style name="Theme.GoalTracker" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#1E40AF</item>
+        <item name="android:navigationBarColor">#F2F7FF</item>
+        <item name="android:windowBackground">#F2F7FF</item>
+        <item name="colorPrimary">#2563EB</item>
+    </style>
+</resources>
