@@ -27,7 +27,7 @@ object TimerEndScheduler {
         return try {
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, pending)
             true
-        } catch (_: SecurityException) { pending.cancel(); false }
+        } catch (_: Exception) { pending.cancel(); false }
     }
 
     fun cancel(context: Context, id: String) {

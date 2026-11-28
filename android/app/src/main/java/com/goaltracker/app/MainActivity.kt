@@ -131,6 +131,17 @@ class MasirNative(private val activity: MainActivity) {
     fun isTimerSounding(): Boolean = TimerService.isSounding
 
     @JavascriptInterface
+    fun openTimerNotificationSettings() {
+        activity.runOnUiThread {
+            try {
+                activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                })
+            } catch (_: Exception) { }
+        }
+    }
+
+    @JavascriptInterface
     fun timerNotificationAvailable(): Boolean {
         if (!NotificationManagerCompat.from(activity).areNotificationsEnabled()) return false
         val manager = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

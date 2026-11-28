@@ -1789,14 +1789,14 @@ window.syncTimerNative=function(id,t){
     if(t._sig===sig) return;
     t._sig=sig;
     if(t.running && t.endAt>Date.now()){
-      if(ncall('startTimer', String(id), String(timerName(id,t)), Number(t.endAt))===false){
+      if(ncall('startTimer', String(id), String(timerName(id,t)), Number(t.endAt))!==true){
         t.running=false; delete t._sig; save();
         if(ncall('hasExactAlarm')===false){
           modal({title:'دسترسی تایمر دقیق',msg:'برای پخش هشدار در زمان پایان، اجازه زمان‌بندی دقیق لازم است. تنظیمات دسترسی باز شود؟',icon:'info',okTxt:'باز کردن تنظیمات'}).then(ok=>{if(ok) ncall('requestExactAlarm');});
         }else toast('شروع تایمر پس‌زمینه ممکن نشد','info');
         return false;
       }
-      if(ncall('timerNotificationAvailable')===false) toast('اعلان تایمر در تنظیمات اندروید غیرفعال است؛ دکمه قطع صدا نمایش داده نمی‌شود','info');
+      if(ncall('timerNotificationAvailable')===false) modal({title:'اعلان تایمر غیرفعال است',msg:'تایمر اجرا می‌شود، اما تا فعال‌کردن اعلان‌ها در تنظیمات اندروید، دکمه قطع صدا در اعلان نمایش داده نمی‌شود.',icon:'info',okTxt:'تنظیمات اعلان'}).then(ok=>{if(ok) ncall('openTimerNotificationSettings');});
     } else if(t.left>0 && t.left<(t.dur||0)){
       ncall('pauseTimer', String(id), Number(Math.round(t.left)));
     } else if(t.left>0 || !t.done){
