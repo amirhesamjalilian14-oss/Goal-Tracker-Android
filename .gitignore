@@ -1,0 +1,20 @@
+# ---- Android / Gradle ----
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# فایل‌های تولیدشده از ریشه پروژه (در ساخت CI دوباره کپی می‌شوند)
+android/app/src/main/assets/index.html
+android/app/src/main/assets/assets/
+
+# ---- سیستم ----
+.DS_Store
+Thumbs.db
+node_modules/

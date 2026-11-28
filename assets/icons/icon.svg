@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- آیکون اختصاصی Goal Tracker / مسیر — تم آبی و سفید -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.3" cy="0.2" r="0.9">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#shine)"/>
+
+  <!-- مسیر پیشرفت -->
+  <path d="M120 392 C190 350 138 292 218 250 C278 218 312 240 356 208"
+        fill="none" stroke="#FFFFFF" stroke-width="34" stroke-linecap="round" stroke-dasharray="1 46" opacity="0.55"/>
+  <path d="M120 392 C190 350 138 292 218 250 C278 218 312 240 356 208"
+        fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round"/>
+
+  <!-- گره شروع -->
+  <circle cx="120" cy="392" r="34" fill="#FFFFFF"/>
+  <path d="M106 392 l10 10 20 -22" fill="none" stroke="#1D4ED8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- گره میانی -->
+  <circle cx="236" cy="242" r="28" fill="#FFFFFF"/>
+
+  <!-- گره پایان + پرچم -->
+  <circle cx="356" cy="208" r="36" fill="#FFFFFF"/>
+  <path d="M356 208 L356 96" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round"/>
+  <path d="M360 100 L444 132 L360 166 Z" fill="#FFFFFF"/>
+</svg>

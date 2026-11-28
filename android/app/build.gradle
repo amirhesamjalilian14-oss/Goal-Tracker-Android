@@ -1,0 +1,75 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.goaltracker.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.goaltracker.app"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    // امضای نسخه Release فقط از متغیرهای محیطی/کلیدهای GitHub Secrets خوانده می‌شود
+    def ksPath = System.getenv("KEYSTORE_PATH")
+    def hasKs = (ksPath != null) && file(ksPath).exists()
+
+    if (hasKs) {
+        signingConfigs {
+            release {
+                storeFile file(ksPath)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            // اگر کلید امضا موجود نباشد، خروجی APK بدون امضا (برای نصب دستی کافی است) ساخته می‌شود
+            if (hasKs) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+// ---- کپی وب‌اسکریپت‌ها (index.html و assets) از ریشه پروژه به داخل APK ----
+// منبع واحد: ../../index.html و ../../assets (فونت‌ها و آیکون)
+tasks.register('copyWebIndex', Copy) {
+    from "${projectDir}/../../index.html"
+    into "${projectDir}/src/main/assets"
+}
+tasks.register('copyWebAssets', Copy) {
+    from "${projectDir}/../../assets"
+    into "${projectDir}/src/main/assets/assets"
+    include '**/*'
+}
+tasks.named('preBuild').configure {
+    dependsOn 'copyWebIndex', 'copyWebAssets'
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.activity:activity-ktx:1.8.2'
+}
