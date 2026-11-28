@@ -1645,12 +1645,14 @@ function renderMore(){
 /* Validate the whole candidate before changing the current state or schedules. */
 function validateBackup(data){
   const obj=x=>x!==null && typeof x==='object' && !Array.isArray(x);
-  const safeId=x=>typeof x==='string' && /^[A-Za-z0-9-]{1,80}$/.test(x);
+  const safeId=x=>typeof x==='string' && /^[A-Za-z0-9-]{1,80}$/.test(x) && x!=='constructor' && x!=='prototype';
   const num=x=>typeof x==='number' && Number.isFinite(x);
   const validGoal=g=>obj(g) && safeId(g.id) && typeof g.name==='string' &&
-    Number.isInteger(g.totalDays) && g.totalDays>0 && g.totalDays<=10000 && Number.isInteger(g.startSerial) &&
+    Number.isInteger(g.totalDays) && g.totalDays>0 && g.totalDays<=3650 && Number.isInteger(g.startSerial) && g.startSerial>=2000000 && g.startSerial<=3000000 &&
+    ['desc','icon','status'].every(k=>g[k]===undefined || typeof g[k]==='string') && (g.paused===undefined || typeof g.paused==='boolean') && (g.pausedAtSerial==null || Number.isInteger(g.pausedAtSerial)) &&
     (g.days===undefined || (obj(g.days) && Object.entries(g.days).every(([k,d])=>
-      /^[1-9][0-9]*$/.test(k) && obj(d) && (d.notes===undefined || (obj(d.notes) && Object.values(d.notes).every(v=>typeof v==='string'))) &&
+      /^[1-9][0-9]*$/.test(k) && obj(d) && obj(d.notes) && Object.values(d.notes).every(v=>typeof v==='string') &&
+      (d.rating===undefined || (Number.isInteger(d.rating) && d.rating>=0 && d.rating<=5)) && (d.focusMin===undefined || (num(d.focusMin) && d.focusMin>=0)) && (d.completed===undefined || typeof d.completed==='boolean') &&
       (d.tasks===undefined || (Array.isArray(d.tasks) && d.tasks.every(t=>obj(t) && safeId(t.id) && typeof t.text==='string' && typeof t.done==='boolean' && (t.time===undefined || typeof t.time==='string')))) &&
       ['summary','reflection'].every(k=>d[k]===undefined || typeof d[k]==='string'))));
   if(!obj(data)) throw Error('invalid');
@@ -1664,10 +1666,11 @@ function validateBackup(data){
   if(data.timers!==undefined && (!obj(data.timers) || !Object.entries(data.timers).every(([id,t])=>safeId(id) && obj(t) && num(t.dur) && num(t.endAt) && num(t.left) && typeof t.running==='boolean' && typeof t.done==='boolean' && obj(t.extra)))) throw Error('invalid timers');
   if(data.settings!==undefined && (!obj(data.settings) || (data.settings.pom!==undefined && (!obj(data.settings.pom) || !['focus','short','long'].every(k=>num(data.settings.pom[k])))) ||
      (data.settings.sound!==undefined && typeof data.settings.sound!=='boolean') || !['volume','med','deep','deepTotal'].every(k=>data.settings[k]===undefined || num(data.settings[k])))) throw Error('invalid settings');
-  if(data.alerts!==undefined && (!Array.isArray(data.alerts) || !data.alerts.every(a=>obj(a) && safeId(a.id) && typeof a.title==='string' && (a.desc===undefined || typeof a.desc==='string') && Number.isInteger(a.serial) && typeof a.time==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time) && typeof a.enabled==='boolean'))) throw Error('invalid alerts');
+  if(data.alerts!==undefined && (!Array.isArray(data.alerts) || !data.alerts.every(a=>obj(a) && safeId(a.id) && typeof a.title==='string' && (a.desc===undefined || typeof a.desc==='string') && Number.isInteger(a.serial) && a.serial>=2000000 && a.serial<=3000000 && typeof a.time==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time) && typeof a.enabled==='boolean'))) throw Error('invalid alerts');
   const defaults=defaultState();
   const next=Object.assign({},data,{v:1, activeGoalId:data.activeGoalId||null, goals:data.goals, timers:data.timers||{}, alerts:data.alerts||[], settings:Object.assign({},defaults.settings,data.settings||{})});
   next.settings.pom=Object.assign({},defaults.settings.pom,next.settings.pom||{});
+  next.timers=Object.fromEntries(Object.entries(next.timers).map(([id,t])=>{ const copy=Object.assign({},t); delete copy._sig; return [id,copy]; }));
   delete next.type;
   return {kind:'full',next};
 }

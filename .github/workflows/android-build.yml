@@ -33,7 +33,7 @@ jobs:
         run: |
           if ! gradle -p android assembleDebug --no-daemon --stacktrace > "$RUNNER_TEMP/gradle-build.log" 2>&1; then
             cat "$RUNNER_TEMP/gradle-build.log"
-            message=$(grep -E '(^e: |^e: file:|^\* What went wrong:|^> | error:| failed|Could not)' "$RUNNER_TEMP/gradle-build.log" | head -30 || true)
+            message=$(grep -E '(^e: |^\* What went wrong:|^> [^T]|error|failed|FAILED|Exception)' "$RUNNER_TEMP/gradle-build.log" | tail -60 || true)
             message=${message//'%'/'%25'}
             message=${message//$'\n'/'%0A'}
             message=${message//$'\r'/'%0D'}

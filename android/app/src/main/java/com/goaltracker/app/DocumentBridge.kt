@@ -19,6 +19,17 @@ class DocumentBridge(private val activity: MainActivity) {
     private var pending: File? = null
     private var busy = false
 
+    fun restoreState(state: Bundle?) {
+        val path = state?.getString("document_pending")
+        pending = path?.let { File(it) }?.takeIf { it.parentFile == activity.cacheDir && it.isFile }
+        busy = state?.getBoolean("document_busy", false) == true
+    }
+
+    fun saveState(out: Bundle) {
+        out.putBoolean("document_busy", busy)
+        pending?.let { out.putString("document_pending", it.absolutePath) }
+    }
+
     fun saveJson(name: String, text: String) = activity.runOnUiThread {
         if (busy) { result("error"); return@runOnUiThread }
         busy = true

@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
         webView = WebView(this)
         setContentView(webView)
         documents = DocumentBridge(this)
+        documents.restoreState(savedInstanceState)
 
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true          // localStorage برای ذخیره اهداف
@@ -62,6 +63,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.loadUrl("file:///android_asset/index.html")
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        documents.saveState(outState)
+        super.onSaveInstanceState(outState)
     }
 
     @Deprecated("Deprecated in Java")
