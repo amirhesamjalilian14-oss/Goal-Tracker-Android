@@ -5,11 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2563eb">
 <title>مسیر — مدیریت اهداف و پیشرفت</title>
-<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-<!-- فونت وزیرمتن: به‌صورت محلی از assets/fonts/ بارگذاری می‌شود (توسط اسکریپت پایین صفحه).
-     اگر فایل‌های woff2 موجود نباشند و صفحه روی وب (http/https) باشد، یک لینک جایگزین
-     فقط برای نسخه وب اضافه می‌شود؛ در APK (file://) هرگز درخواست اینترنتی فونت ارسال نمی‌شود. -->
 <style>
+@font-face{font-family:Vazirmatn;src:url('assets/fonts/Vazirmatn-Regular.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:Vazirmatn;src:url('assets/fonts/Vazirmatn-Medium.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:Vazirmatn;src:url('assets/fonts/Vazirmatn-Bold.woff2') format('woff2');font-weight:700;font-style:normal;font-display:swap}
 /* ============ DESIGN TOKENS ============ */
 :root{
   --ink:#13244e;            /* deep navy text */
@@ -495,10 +494,22 @@ function clamp(n,a,b){ return Math.max(a,Math.min(b,n)); }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 function clampTxt(s,len){ s=String(s||''); return s.length>len? s.slice(0,len)+'…' : s; }
 function download(name, text, mime){
-  const blob = new Blob([text],{type:(mime||'application/json')+';charset=utf-8'});
-  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
-  document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},400);
+  if(window.MasirNative){
+    try{ window.MasirNative.saveDocument(name, mime||'application/json', text); }
+    catch(e){ toast('باز کردن پنجره ذخیره ممکن نشد','info'); }
+    return;
+  }
+  try{
+    const blob = new Blob([text],{type:(mime||'application/json')+';charset=utf-8'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+    document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+    // Browsers do not expose whether the user actually saved a download.
+    toast('درخواست دانلود به مرورگر ارسال شد');
+  }catch(e){ toast('دانلود فایل ممکن نشد','info'); }
 }
+window.nativeFileResult=function(status){
+  toast(status==='saved'?'فایل در محل انتخاب‌شده ذخیره شد':status==='cancelled'?'عملیات فایل لغو شد':'عملیات فایل ناموفق بود؛ دوباره تلاش کن',status==='saved'?'check':'info');
+};
 
 /* ---------- Jalali calendar (pure algorithm) ---------- */
 function div(a,b){return ~~(a/b)} function mod(a,b){return a-~~(a/b)*b}
@@ -1062,7 +1073,6 @@ function renderDay(){
   $('#d-print').onclick=()=>printDay(g,n);
   $('#d-json').onclick=()=>{
     download('masir-rooz-'+n+'-'+g.id.slice(0,6)+'.json', JSON.stringify({type:'masir-day', goal:{name:g.name,icon:g.icon,totalDays:g.totalDays,startSerial:g.startSerial}, day:n, date:fmtJFull(info.serial), data:rec}, null, 2));
-    toast('فایل پشتیبان روز دانلود شد');
   };
 
   function addTask(){
@@ -1148,7 +1158,12 @@ function printDay(g,n){
   ((rec.reflection||'').trim()? '<div class="pr-sec"><h3>توضیح روز ناقص</h3><div class="pr-box">'+esc(rec.reflection)+'</div></div>':'')+
   ((rec.summary||'').trim()? '<div class="pr-sec"><h3>جمع‌بندی روز</h3><div class="pr-box">'+esc(rec.summary)+'</div></div>':'')+
   '<div class="pr-foot">این گزارش با برنامه «مسیر» تهیه شده است · مسیر '+fa(g.totalDays)+' روزه · شروع '+fmtJ(g.startSerial)+'</div>';
-  window.print();
+  if(window.MasirNative){
+    Promise.resolve(document.fonts ? document.fonts.ready : null).then(()=>{
+      try{ window.MasirNative.exportPdf('masir-rooz-'+n+'.pdf'); }
+      catch(e){ toast('ساخت PDF ممکن نشد','info'); }
+    });
+  } else window.print();
 }
 </script>
 <script>
@@ -1166,14 +1181,12 @@ function tPause(t){ if(!t.running) return; t.left=Math.max(0,t.endAt-Date.now())
 function tReset(t){ t.running=false; t.left=t.dur; t.done=false; save(); }
 function onTimerEnd(id){
   const t=getTimer(id);
-  Alarm.start(t.label||'زمان به پایان رسید');
   const g=activeGoal();
   if(g && t.extra && t.extra.log){
     const idx=currentDayIndex(g);
     if(idx>=1 && idx<=g.totalDays){
       const rec=dayRec(g,idx);
       rec.focusMin=(rec.focusMin||0)+Math.round(t.dur/60000);
-      toast(fa(Math.round(t.dur/60000))+' دقیقه تمرکز به روز '+fa(idx)+' اضافه شد','timer');
     }
   }
   if(id==='pomo' && t.extra && t.extra.mode==='focus'){ t.extra.cycles=(t.extra.cycles||0)+1; }
@@ -1566,7 +1579,7 @@ function renderMore(){
     '<button class="btn btn-line" id="m-import">'+ic('upload')+'واردکردن پشتیبان</button></div>'+
     '<input type="file" id="m-file" accept="application/json" class="hidden"></div>';
   html+='<div class="card"><h3>'+ic('volume')+'صدا و هشدارها</h3>'+
-    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px"><span style="font-size:13px;font-weight:700">هشدار صوتی پایان تایمرها</span>'+
+    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px"><span style="font-size:13px;font-weight:700">صدای یادآوری‌ها</span>'+
     '<button class="chip'+(state.settings.sound?' on':'')+'" id="m-sound">'+(state.settings.sound?'روشن':'خاموش')+'</button></div>'+
     '<label class="f-label">بلندی صدا</label><input type="range" id="m-vol" min="0" max="100" value="'+Math.round(state.settings.volume*100)+'" style="width:100%;accent-color:#2563eb">'+
     '<button class="btn btn-ghost btn-block mt8" id="m-test">'+ic('bell')+'آزمایش صدا</button></div>';
@@ -1595,7 +1608,6 @@ function renderMore(){
     };
     $('#m-exportg').onclick=()=>{
       download('masir-goal-'+g.name.replace(/\s+/g,'-')+'.json', JSON.stringify({type:'masir-goal', goal:g}, null, 2));
-      toast('پشتیبان مسیر دانلود شد');
     };
     $('#m-archive').onclick=async ()=>{
       if(await modal({title:'آرشیو مسیر', msg:'«'+g.name+'» به آرشیو منتقل می‌شود؛ گزارش‌ها حفظ می‌شوند و می‌توانی دوباره بازگردانی کنی.', icon:'archive', okTxt:'آرشیو'})){
@@ -1611,25 +1623,14 @@ function renderMore(){
     };
   }
   const mn=$('#m-new'); if(mn) mn.onclick=()=>{ goView('home'); renderHome(); };
-  $('#m-export').onclick=()=>{ download('masir-backup-'+Date.now()+'.json', JSON.stringify(Object.assign({type:'masir-full'},state), null, 2)); toast('فایل پشتیبان دانلود شد'); };
-  $('#m-import').onclick=()=>$('#m-file').click();
+  $('#m-export').onclick=()=>{ download('masir-backup-'+Date.now()+'.json', JSON.stringify(Object.assign({type:'masir-full'},state), null, 2)); };
+  $('#m-import').onclick=()=>{
+    if(window.MasirNative){ try{ window.MasirNative.openBackup(); }catch(e){ toast('انتخاب فایل ممکن نشد','info'); } }
+    else $('#m-file').click();
+  };
   $('#m-file').onchange=async e=>{
-    const f=e.target.files[0]; if(!f) return;
-    try{
-      const txt=await f.text(); const data=JSON.parse(txt);
-      let next=null;
-      if(data && data.goals) next={v:1, activeGoalId:data.activeGoalId||null, goals:data.goals, timers:{}, settings:Object.assign(defaultState().settings, data.settings||{})};
-      else if(data && data.type==='masir-goal' && data.goal){
-        next=state; const gl=data.goal; gl.id=gl.id||uid(); if(state.goals[gl.id]) gl.id=uid();
-        const okI=await modal({title:'واردکردن مسیر', msg:'مسیر «'+gl.name+'» به برنامه اضافه شود؟', icon:'upload', okTxt:'اضافه کن'});
-        if(okI){ gl.status='archived'; state.goals[gl.id]=gl; save(); toast('مسیر وارد شد'); renderMore(); }
-        return;
-      } else { toast('فایل پشتیبان معتبر نیست','info'); return; }
-      const ok=await modal({title:'بازیابی پشتیبان', msg:'اطلاعات فعلی برنامه با نسخه پشتیبان جایگزین می‌شود. ادامه می‌دهی؟', danger:true, icon:'upload', okTxt:'جایگزین کن'});
-      if(!ok) return;
-      state=next; saveNow(); toast('اطلاعات بازیابی شد'); boot(true);
-    }catch(err){ toast('خواندن فایل ممکن نشد','info'); }
-    e.target.value='';
+    const f=e.target.files[0]; e.target.value=''; if(!f) return;
+    try{ await importBackup(await f.text()); }catch(err){ toast('خواندن فایل ممکن نشد','info'); }
   };
   $('#m-sound').onclick=()=>{ state.settings.sound=!state.settings.sound; save(); renderMore(); };
   $('#m-vol').oninput=e=>{ state.settings.volume=clamp(+e.target.value,0,100)/100; save(); };
@@ -1637,9 +1638,59 @@ function renderMore(){
   $('#m-wipe').onclick=async ()=>{
     const ok=await modal({title:'پاک‌سازی کامل', msg:'همه اهداف، گزارش‌ها، تایمرها و تنظیمات برای همیشه حذف می‌شود.', danger:true, okTxt:'حذف همه چیز'});
     if(!ok) return;
-    localStorage.removeItem(LS_KEY); state=defaultState(); saveNow(); toast('برنامه بازنشانی شد'); boot(true);
+    const previous=state; localStorage.removeItem(LS_KEY); state=defaultState(); saveNow(); if(window.replaceNativeSchedules) window.replaceNativeSchedules(previous,state); toast('برنامه بازنشانی شد'); boot(true);
   };
 }
+
+/* Validate the whole candidate before changing the current state or schedules. */
+function validateBackup(data){
+  const obj=x=>x!==null && typeof x==='object' && !Array.isArray(x);
+  const safeId=x=>typeof x==='string' && /^[A-Za-z0-9-]{1,80}$/.test(x);
+  const num=x=>typeof x==='number' && Number.isFinite(x);
+  const validGoal=g=>obj(g) && safeId(g.id) && typeof g.name==='string' &&
+    Number.isInteger(g.totalDays) && g.totalDays>0 && g.totalDays<=10000 && Number.isInteger(g.startSerial) &&
+    (g.days===undefined || (obj(g.days) && Object.entries(g.days).every(([k,d])=>
+      /^[1-9][0-9]*$/.test(k) && obj(d) && (d.notes===undefined || (obj(d.notes) && Object.values(d.notes).every(v=>typeof v==='string'))) &&
+      (d.tasks===undefined || (Array.isArray(d.tasks) && d.tasks.every(t=>obj(t) && safeId(t.id) && typeof t.text==='string' && typeof t.done==='boolean' && (t.time===undefined || typeof t.time==='string')))) &&
+      ['summary','reflection'].every(k=>d[k]===undefined || typeof d[k]==='string'))));
+  if(!obj(data)) throw Error('invalid');
+  if(data.type==='masir-goal'){
+    if(!validGoal(data.goal)) throw Error('invalid goal');
+    return {kind:'goal', goal:data.goal};
+  }
+  if((data.type!==undefined && data.type!=='masir-full') || (data.v!==undefined && data.v!==1) || !obj(data.goals)) throw Error('invalid version');
+  if(!Object.entries(data.goals).every(([id,g])=>safeId(id) && validGoal(g) && g.id===id)) throw Error('invalid goals');
+  if(data.activeGoalId!=null && (!safeId(data.activeGoalId) || !Object.prototype.hasOwnProperty.call(data.goals,data.activeGoalId))) throw Error('invalid active goal');
+  if(data.timers!==undefined && (!obj(data.timers) || !Object.entries(data.timers).every(([id,t])=>safeId(id) && obj(t) && num(t.dur) && num(t.endAt) && num(t.left) && typeof t.running==='boolean' && typeof t.done==='boolean' && obj(t.extra)))) throw Error('invalid timers');
+  if(data.settings!==undefined && (!obj(data.settings) || (data.settings.pom!==undefined && (!obj(data.settings.pom) || !['focus','short','long'].every(k=>num(data.settings.pom[k])))) ||
+     (data.settings.sound!==undefined && typeof data.settings.sound!=='boolean') || !['volume','med','deep','deepTotal'].every(k=>data.settings[k]===undefined || num(data.settings[k])))) throw Error('invalid settings');
+  if(data.alerts!==undefined && (!Array.isArray(data.alerts) || !data.alerts.every(a=>obj(a) && safeId(a.id) && typeof a.title==='string' && (a.desc===undefined || typeof a.desc==='string') && Number.isInteger(a.serial) && typeof a.time==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time) && typeof a.enabled==='boolean'))) throw Error('invalid alerts');
+  const defaults=defaultState();
+  const next=Object.assign({},data,{v:1, activeGoalId:data.activeGoalId||null, goals:data.goals, timers:data.timers||{}, alerts:data.alerts||[], settings:Object.assign({},defaults.settings,data.settings||{})});
+  next.settings.pom=Object.assign({},defaults.settings.pom,next.settings.pom||{});
+  delete next.type;
+  return {kind:'full',next};
+}
+async function importBackup(text){
+  let parsed;
+  try{ parsed=validateBackup(JSON.parse(text)); }catch(e){ toast('فایل پشتیبان نامعتبر یا ناسازگار است؛ اطلاعات فعلی تغییر نکرد','info'); return; }
+  if(parsed.kind==='goal'){
+    const gl=parsed.goal;
+    if(!await modal({title:'واردکردن مسیر',msg:'مسیر «'+gl.name+'» به برنامه اضافه شود؟',icon:'upload',okTxt:'اضافه کن'})) return;
+    if(state.goals[gl.id]) gl.id=uid();
+    gl.status='archived';
+    const next=Object.assign({},state,{goals:Object.assign({},state.goals,{[gl.id]:gl})});
+    try{ clearTimeout(saveT); localStorage.setItem(LS_KEY,JSON.stringify(next)); }catch(e){ toast('ذخیره اطلاعات ممکن نشد','info'); return; }
+    state=next; toast('مسیر وارد شد'); renderMore(); return;
+  }
+  if(!await modal({title:'بازیابی پشتیبان',msg:'اطلاعات فعلی برنامه با نسخه پشتیبان جایگزین می‌شود. ادامه می‌دهی؟',danger:true,icon:'upload',okTxt:'جایگزین کن'})) return;
+  const previous=state;
+  try{ clearTimeout(saveT); localStorage.setItem(LS_KEY,JSON.stringify(parsed.next)); }catch(e){ toast('ذخیره اطلاعات ممکن نشد؛ اطلاعات فعلی تغییر نکرد','info'); return; }
+  state=parsed.next;
+  if(window.replaceNativeSchedules) window.replaceNativeSchedules(previous,state);
+  boot(true); toast('اطلاعات بازیابی شد');
+}
+window.nativeBackupText=function(text){ importBackup(text); };
 
 /* ================================================================
    BOOT
@@ -1696,7 +1747,7 @@ window.syncTimerNative=function(id,t){
       /* بازنشانی/توقف کامل توسط کاربر */
       ncall('stopTimer', String(id));
     }
-    /* اگر left===0 یعنی تایمر طبیعاً تمام شده؛ خود سرویس اندروید اعلان پایان را می‌سازد */
+    /* پایان تایمر اعلان جداگانه‌ای ایجاد نمی‌کند. */
   }catch(e){}
 };
 /* بازیابی وضعیت تایمرها از سرویس اندروید (هنگام بازگشت به برنامه یا بارگذاری صفحه) */
@@ -1714,7 +1765,7 @@ function syncFromNative(){
     } else if(!n.running && typeof n.left==='number' && n.left>0){
       t.running=false; t.left=Number(n.left); t.done=false;
     } else if(n.ended){
-      t.running=false; t.left=0; t.done=true;
+      if(t.running){ t.running=false; t.left=0; t.done=true; onTimerEnd(id); }
     }
     t._sig = t.running? ('r|'+t.endAt) : ('p|'+Math.round(t.left/1000));
     changed=true;
@@ -1731,12 +1782,11 @@ window.MasirNativeAction=function(id,action,payload){
       if(action==='pause'){ t.running=false; t.left=Math.max(0,Number(payload)||t.left); t.done=false; }
       else if(action==='play'){ t.running=true; t.endAt=Number(payload)||Date.now()+t.left; t.done=false; }
       else if(action==='stop'){ t.running=false; t.left=t.dur||t.left; t.done=false; }
-      else if(action==='ended'){ t.running=false; t.left=0; t.done=true; }
+      else if(action==='ended' && t.running){ t.running=false; t.left=0; t.done=true; onTimerEnd(id); }
       t._sig = t.running? ('r|'+t.endAt) : ('p|'+Math.round(t.left/1000));
       save();
       paintTimer(id,t); paintTimerBtn(id,t);
     }
-    if(action==='ended'){ Alarm.start('تایمر به پایان رسید'); }
     if(curView==='tools') renderTools();
   }catch(e){}
 };
@@ -1757,6 +1807,13 @@ function syncAlert(a){
     else ncall('cancelAlert', String(a.id));
   }
 }
+window.replaceNativeSchedules=function(previous,next){
+  if(!nativeOk()) return;
+  (previous.alerts||[]).forEach(a=>ncall('cancelAlert',String(a.id)));
+  Object.keys(previous.timers||{}).forEach(id=>ncall('stopTimer',String(id)));
+  (next.alerts||[]).forEach(syncAlert);
+  Object.keys(next.timers||{}).forEach(id=>{ delete next.timers[id]._sig; window.syncTimerNative(id,next.timers[id]); });
+};
 function requestAlertPermission(){
   if(nativeOk()){ ncall('requestNotificationPermission'); toast('درخواست مجوز اعلان ارسال شد'); return; }
   if('Notification' in window){
@@ -1875,28 +1932,6 @@ function renderAlerts(){
 }
 window.renderAlerts=renderAlerts;
 
-/* ---------- 4) فونت محلی وزیرمتن ---------- */
-function addCdnFontFallback(){
-  if(document.getElementById('vazi-cdn')) return;
-  try{
-    const l=document.createElement('link'); l.id='vazi-cdn'; l.rel='stylesheet';
-    l.href='https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800;900&display=swap';
-    document.head.appendChild(l);
-  }catch(e){}
-}
-function loadLocalFonts(){
-  const faces=[
-    {w:400,f:'Vazirmatn-Regular.woff2'},{w:500,f:'Vazirmatn-Medium.woff2'},{w:700,f:'Vazirmatn-Bold.woff2'}
-  ];
-  const css=faces.map(x=>"@font-face{font-family:'Vazirmatn';font-style:normal;font-weight:"+x.w+";font-display:swap;src:url('assets/fonts/"+x.f+"') format('woff2')}").join('\n');
-  const inject=()=>{ if(document.getElementById('vazi-local')) return; const st=document.createElement('style'); st.id='vazi-local'; st.textContent=css; document.head.appendChild(st); };
-  try{
-    fetch('assets/fonts/Vazirmatn-Regular.woff2',{method:'HEAD'}).then(r=>{
-      if(r.ok) inject(); else if(location.protocol==='http:'||location.protocol==='https:') addCdnFontFallback();
-    }).catch(()=>{ if(location.protocol==='http:'||location.protocol==='https:') addCdnFontFallback(); });
-  }catch(e){ if(location.protocol==='http:'||location.protocol==='https:') addCdnFontFallback(); }
-}
-
 /* ---------- 5) Service Worker برای نسخه وب آفلاین ---------- */
 function registerSW(){
   if(!(location.protocol==='http:'||location.protocol==='https:')) return;
@@ -1909,7 +1944,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   try{
     if(typeof state==='undefined' || !state) return;
     if(!state.alerts) state.alerts=[];
-    loadLocalFonts();
     registerSW();
     /* بازیابی اعلان‌ها و تایمرها از سمت اندروید */
     state.alerts.forEach(a=>{ try{ a.epoch=alertEpoch(a.serial,a.time); syncAlert(a); }catch(e){} });

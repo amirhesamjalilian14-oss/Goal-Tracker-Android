@@ -23,6 +23,11 @@ object AlarmScheduler {
 
     private const val FILE = "masir_alerts"
 
+    fun isActive(ctx: Context, id: String, epoch: Long): Boolean {
+        val value = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(id, null) ?: return false
+        return try { JSONObject(value).optLong("epoch", 0) == epoch } catch (_: Exception) { false }
+    }
+
     fun schedule(ctx: Context, id: String, title: String, body: String, epoch: Long) {
         if (epoch <= System.currentTimeMillis()) return
         val p = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -37,7 +42,7 @@ object AlarmScheduler {
         val p = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         p.edit().remove(id).apply()
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.cancel(pendingIntent(ctx, id, title = "", body = ""))
+        am.cancel(pendingIntent(ctx, id, title = "", body = "", epoch = 0L))
     }
 
     /** فعال‌سازی مجدد همه اعلان‌های آینده (پس از بوت یا به‌روزرسانی برنامه) */
@@ -55,7 +60,7 @@ object AlarmScheduler {
 
     private fun arm(ctx: Context, id: String, title: String, body: String, epoch: Long) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = pendingIntent(ctx, id, title, body)
+        val pi = pendingIntent(ctx, id, title, body, epoch)
         try {
             if (Build.VERSION.SDK_INT >= 31 && am.canScheduleExactAlarms()) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, epoch, pi)
@@ -68,9 +73,9 @@ object AlarmScheduler {
         }
     }
 
-    private fun pendingIntent(ctx: Context, id: String, title: String, body: String): PendingIntent {
+    private fun pendingIntent(ctx: Context, id: String, title: String, body: String, epoch: Long): PendingIntent {
         val intent = Intent(ctx, AlarmReceiver::class.java).apply {
-            putExtra("id", id); putExtra("title", title); putExtra("body", body)
+            putExtra("id", id); putExtra("title", title); putExtra("body", body); putExtra("epoch", epoch)
         }
         return PendingIntent.getBroadcast(
             ctx, id.hashCode(), intent,
@@ -84,6 +89,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: "alert"
+        if (!AlarmScheduler.isActive(context, id, intent.getLongExtra("epoch", 0L))) return
         val title = intent.getStringExtra("title") ?: "یادآوری مسیر"
         val body = intent.getStringExtra("body") ?: ""
         try {

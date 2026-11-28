@@ -24,16 +24,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: 3) دانلود فونت وزیرمتن (فقط در مرحله ساخت — بدون وابستگی در زمان اجرا)
-        continue-on-error: true
-        run: |
-          mkdir -p assets/fonts
-          BASE="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts"
-          for f in Regular Medium Bold; do
-            curl -fsSL --retry 3 -o "assets/fonts/Vazirmatn-$f.woff2" "$BASE/Vazirmatn-$f.woff2" || echo "warn: font $f not fetched"
-          done
-          ls -la assets/fonts || true
-
       - name: 4) نصب Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
@@ -79,15 +69,6 @@ jobs:
         run: |
           echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-
-      - name: 4) دانلود فونت وزیرمتن (مرحله ساخت)
-        continue-on-error: true
-        run: |
-          mkdir -p assets/fonts
-          BASE="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts"
-          for f in Regular Medium Bold; do
-            curl -fsSL --retry 3 -o "assets/fonts/Vazirmatn-$f.woff2" "$BASE/Vazirmatn-$f.woff2" || true
-          done
 
       - name: 5) نصب Gradle
         uses: gradle/actions/setup-gradle@v3

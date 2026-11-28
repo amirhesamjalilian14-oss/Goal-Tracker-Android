@@ -41,10 +41,10 @@ class TimerService : Service() {
             val ended = running.filterValues { it <= now }.keys.toList()
             ended.forEach { id ->
                 running.remove(id)
-                val remaining = paused.remove(id)
-                Persist.remove(this@TimerService, id)
-                postFinishedNotification(id, names[id] ?: "تایمر")
-                notifyWeb("window.MasirNativeAction && MasirNativeAction('$id','ended',0)")
+                paused.remove(id)
+                // Keep the expired end timestamp for reconciliation if the WebView is absent.
+                notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'ended',0)")
+                names.remove(id)
             }
             updateNotification()
             if (running.isEmpty() && paused.isEmpty()) {
@@ -58,6 +58,16 @@ class TimerService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        val saved = Persist.all(this)
+        for (id in saved.keys()) {
+            val entry = saved.getJSONObject(id)
+            names[id] = entry.optString("name", "تایمر")
+            if (entry.optBoolean("running") && entry.optLong("endAt") > System.currentTimeMillis()) {
+                running[id] = entry.optLong("endAt")
+            } else if (!entry.optBoolean("running") && entry.optLong("left") > 0) {
+                paused[id] = entry.optLong("left")
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -67,6 +77,7 @@ class TimerService : Service() {
                 val endAt = intent.getLongExtra("endAt", 0L)
                 val name = intent.getStringExtra("name") ?: "تایمر"
                 if (endAt > System.currentTimeMillis()) {
+                    paused.remove(id)
                     running[id] = endAt
                     names[id] = name
                     Persist.put(this, id, name, true, endAt, 0)
@@ -77,6 +88,7 @@ class TimerService : Service() {
                 if (running.remove(id) != null && remaining > 0) {
                     paused[id] = remaining
                     Persist.put(this, id, names[id] ?: "تایمر", false, 0, remaining)
+                    if (intent.getBooleanExtra("fromNotification", false)) notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'pause',$remaining)")
                 }
             }
             ACTION_RESUME -> {
@@ -85,11 +97,13 @@ class TimerService : Service() {
                     val endAt = System.currentTimeMillis() + remaining
                     running[id] = endAt
                     Persist.put(this, id, names[id] ?: "تایمر", true, endAt, 0)
+                    if (intent.getBooleanExtra("fromNotification", false)) notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'play',$endAt)")
                 }
             }
             ACTION_STOP -> {
                 running.remove(id); paused.remove(id); names.remove(id)
                 Persist.remove(this, id)
+                if (intent.getBooleanExtra("fromNotification", false)) notifyWeb("window.MasirNativeAction && MasirNativeAction(${JSONObject.quote(id)},'stop',0)")
             }
         }
 
@@ -135,7 +149,7 @@ class TimerService : Service() {
         val togglePi = PendingIntent.getService(
             this, (firstId + toggleAction).hashCode(),
             Intent(this, TimerService::class.java).apply {
-                action = toggleAction; putExtra("id", firstId); putExtra("remaining", remaining)
+                action = toggleAction; putExtra("id", firstId); putExtra("remaining", remaining); putExtra("fromNotification", true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -143,7 +157,7 @@ class TimerService : Service() {
         // دکمه X (توقف کامل + پایان سرویس + حذف اعلان)
         val stopPi = PendingIntent.getService(
             this, (firstId + "stop").hashCode(),
-            Intent(this, TimerService::class.java).apply { action = ACTION_STOP; putExtra("id", firstId) },
+            Intent(this, TimerService::class.java).apply { action = ACTION_STOP; putExtra("id", firstId); putExtra("fromNotification", true) },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -169,24 +183,6 @@ class TimerService : Service() {
         if (running.isEmpty() && paused.isEmpty()) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try { nm.notify(NOTIF_ID, buildNotification()) } catch (_: Exception) { }
-    }
-
-    private fun postFinishedNotification(id: String, name: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val contentPi = PendingIntent.getActivity(
-            this, id.hashCode(), Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val n = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-            .setSmallIcon(R.drawable.ic_stat_timer)
-            .setContentTitle(name)
-            .setContentText("زمان تمام شد")
-            .setAutoCancel(true)
-            .setContentIntent(contentPi)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .build()
-        try { nm.notify((id + "ended").hashCode(), n) } catch (_: Exception) { }
     }
 
     private fun remainingOf(id: String): Long {

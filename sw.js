@@ -1,6 +1,6 @@
 /* Service Worker نسخه وب — کش آفلاین (فقط برای http/https ثبت می‌شود) */
-const CACHE = 'masir-v1';
-const CORE = ['./index.html', './sw.js'];
+const CACHE = 'masir-v2';
+const CORE = ['./index.html', './sw.js', './assets/fonts/Vazirmatn-Regular.woff2', './assets/fonts/Vazirmatn-Medium.woff2', './assets/fonts/Vazirmatn-Bold.woff2', './assets/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

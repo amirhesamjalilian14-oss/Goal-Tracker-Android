@@ -24,6 +24,9 @@ import java.lang.ref.WeakReference
  */
 class MainActivity : AppCompatActivity() {
 
+    lateinit var documents: DocumentBridge
+        private set
+
     lateinit var webView: WebView
         private set
 
@@ -32,17 +35,19 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this)
         setContentView(webView)
+        documents = DocumentBridge(this)
 
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true          // localStorage برای ذخیره اهداف
         webView.settings.allowFileAccess = true
-        webView.settings.allowContentAccess = true
+        webView.settings.allowContentAccess = false
+        webView.settings.blockNetworkLoads = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
                 // فقط لینک‌های داخلی باز شوند؛ بقیه در مرورگر سیستم
-                return !(url.startsWith("file://") || url.startsWith("about:"))
+                return url != "file:///android_asset/index.html"
             }
         }
 
@@ -57,6 +62,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.loadUrl("file:///android_asset/index.html")
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        documents.onResult(requestCode, resultCode, data)
     }
 
     override fun onResume() {
@@ -86,6 +97,17 @@ class MasirNative(private val activity: MainActivity) {
 
     private val prefs: android.content.SharedPreferences
         get() = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @JavascriptInterface
+    fun saveDocument(name: String, mime: String, text: String) {
+        if (mime == "application/json") activity.documents.saveJson(name, text)
+    }
+
+    @JavascriptInterface
+    fun openBackup() { activity.documents.openBackup() }
+
+    @JavascriptInterface
+    fun exportPdf(name: String) { activity.documents.exportPdf(name) }
 
     /* ---------- تایمر ---------- */
 
