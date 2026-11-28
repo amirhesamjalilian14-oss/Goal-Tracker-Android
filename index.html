@@ -2004,7 +2004,14 @@ document.addEventListener('DOMContentLoaded',()=>{
     registerSW();
     /* بازیابی اعلان‌ها و تایمرها از سمت اندروید */
     state.alerts.forEach(a=>{ try{ a.epoch=alertEpoch(a.serial,a.time); syncAlert(a); }catch(e){} });
-    setTimeout(()=>{ try{ window.__nativeResume(); }catch(e){} }, 400);
+    setTimeout(()=>{ try{
+      window.__nativeResume();
+      // Re-arm a timer left running by an older app version or after a process restart.
+      if(nativeOk()) Object.keys(state.timers).forEach(id=>{
+        const t=state.timers[id];
+        if(t.running && t.endAt>Date.now()){ delete t._sig; window.syncTimerNative(id,t); }
+      });
+    }catch(e){} }, 400);
     checkWebAlerts();
   }catch(e){ try{ console.warn('bridge init', e); }catch(_){} }
 });
