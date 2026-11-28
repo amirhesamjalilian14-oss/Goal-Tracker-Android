@@ -1683,12 +1683,12 @@ async function importBackup(text){
     if(state.goals[gl.id]) gl.id=uid();
     gl.status='archived';
     const next=Object.assign({},state,{goals:Object.assign({},state.goals,{[gl.id]:gl})});
-    try{ clearTimeout(saveT); localStorage.setItem(LS_KEY,JSON.stringify(next)); }catch(e){ toast('ذخیره اطلاعات ممکن نشد','info'); return; }
+    try{ localStorage.setItem(LS_KEY,JSON.stringify(next)); clearTimeout(saveT); }catch(e){ toast('ذخیره اطلاعات ممکن نشد','info'); return; }
     state=next; toast('مسیر وارد شد'); renderMore(); return;
   }
   if(!await modal({title:'بازیابی پشتیبان',msg:'اطلاعات فعلی برنامه با نسخه پشتیبان جایگزین می‌شود. ادامه می‌دهی؟',danger:true,icon:'upload',okTxt:'جایگزین کن'})) return;
   const previous=state;
-  try{ clearTimeout(saveT); localStorage.setItem(LS_KEY,JSON.stringify(parsed.next)); }catch(e){ toast('ذخیره اطلاعات ممکن نشد؛ اطلاعات فعلی تغییر نکرد','info'); return; }
+  try{ localStorage.setItem(LS_KEY,JSON.stringify(parsed.next)); clearTimeout(saveT); }catch(e){ toast('ذخیره اطلاعات ممکن نشد؛ اطلاعات فعلی تغییر نکرد','info'); return; }
   state=parsed.next;
   if(window.replaceNativeSchedules) window.replaceNativeSchedules(previous,state);
   boot(true); toast('اطلاعات بازیابی شد');
